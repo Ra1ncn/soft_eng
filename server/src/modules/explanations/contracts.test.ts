@@ -124,4 +124,26 @@ describe("provider modes", () => {
     }
     expect(http).toHaveBeenCalledTimes(4);
   });
+  it("sends reasoning effort only when configured, and keeps blank settings unchanged", async () => {
+    const env = { AI_MODE: "live", AI_ADAPTER: "chat-completions-v1", AI_ENDPOINT_URL: "https://model.invalid/v1/chat/completions",
+      AI_MODEL: "test", AI_API_KEY: "test-secret", AI_MAX_CALLS_PER_STUDENT_PER_HOUR: "10", AI_DAILY_TOKEN_BUDGET: "100000" };
+    const blank = settings(env);
+    expect(settings({ ...env, AI_REASONING_EFFORT: "  " }).version).toBe(blank.version);
+    const low = settings({ ...env, AI_REASONING_EFFORT: "low" });
+    expect(low.enabled).toBe(true);
+    expect(low.version).not.toBe(blank.version);
+    expect(settings({ ...env, AI_REASONING_EFFORT: "Low!" }).enabled).toBe(false);
+    expect(settings({ AI_MODE: "fixture", AI_REASONING_EFFORT: "low" }).version).toBe(settings({ AI_MODE: "fixture" }).version);
+    const good = await runFixture();
+    const http = vi.fn().mockImplementation(async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(good) } }] }));
+    vi.stubGlobal("fetch", http);
+    const signal = new AbortController().signal;
+    await blank.adapter(input, signal);
+    await low.adapter(input, signal);
+    await settings({ ...env, AI_ADAPTER: "json-gateway-v1", AI_REASONING_EFFORT: "low" }).adapter(input, signal);
+    const [blankBody, lowBody, gatewayBody] = http.mock.calls.map(([, request]) => JSON.parse(request.body));
+    expect(blankBody).not.toHaveProperty("reasoning_effort");
+    expect(lowBody.reasoning_effort).toBe("low");
+    expect(gatewayBody).not.toHaveProperty("reasoning_effort");
+  });
 });

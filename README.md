@@ -31,7 +31,7 @@ The Mac installation starts in **fixture mode**. Its **Sample explanation** is d
 
 1. Stop Quiz Studio and open `.env.mac` in a text editor (in Finder, Command–Shift–Period reveals hidden files).
 2. Set `AI_MODE=live` and choose one adapter. `chat-completions-v1` accepts the full URL of a compatible chat-completions endpoint. `json-gateway-v1` accepts the project-specific gateway wire format documented in the specification.
-3. Fill in `AI_ENDPOINT_URL`, `AI_MODEL` and the server-side `AI_API_KEY`. Set positive integer limits for `AI_MAX_CALLS_PER_STUDENT_PER_HOUR` and `AI_DAILY_TOKEN_BUDGET`. Choose these based on the provider's pricing and your own budget. The adapter reserves input plus maximum output before it dispatches a request.
+3. Fill in `AI_ENDPOINT_URL`, `AI_MODEL` and the server-side `AI_API_KEY`. Set positive integer limits for `AI_MAX_CALLS_PER_STUDENT_PER_HOUR` and `AI_DAILY_TOKEN_BUDGET`. Optionally, for `chat-completions-v1` with a reasoning model, set `AI_REASONING_EFFORT` (for example `low`) to send `reasoning_effort` for faster replies; leave it blank to omit the parameter. Choose these based on the provider's pricing and your own budget. The adapter reserves input plus maximum output before it dispatches a request.
 4. Start the app, reopen a saved incorrect answer and click **Explain my mistake**. Accepted live responses are labeled **AI-generated guidance**. Reopening that explanation reuses the saved result. The timeout defaults to 30 seconds. The app allows up to two explicit retries after a failed attempt.
 5. To turn generation off, set `AI_MODE=disabled` and restart. Quizzes and grading continue to work.
 

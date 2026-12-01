@@ -17,7 +17,7 @@ export type Adapter = (input: ExplanationInput, signal: AbortSignal) => Promise<
 export interface Settings {
   source: "FIXTURE" | "LIVE"; enabled: boolean; version: string; model: string; provider: string;
   promptVersion: string; schemaVersion: string; timeoutMs: number; maxOutputTokens: number;
-  contextLimit: number; hourlyLimit: number; dailyBudget: number; adapter: Adapter;
+  contextLimit: number; hourlyLimit: number; dailyBudget: number; reasoningEffort: string; adapter: Adapter;
 }
 const unreported: Usage = { inputTokens: null, outputTokens: null };
 
@@ -44,31 +44,36 @@ export function settings(env: NodeJS.ProcessEnv = process.env): Settings {
   const contextLimit = integer(env.AI_CONTEXT_TOKENS, 32768);
   const hourlyLimit = integer(env.AI_MAX_CALLS_PER_STUDENT_PER_HOUR, 0);
   const dailyBudget = integer(env.AI_DAILY_TOKEN_BUDGET, 0);
+  // Optional, Chat Completions only. Left blank, requests and cached versions stay exactly as before.
+  const reasoningEffort = fixture ? "" : (env.AI_REASONING_EFFORT?.trim() ?? "");
+  const validEffort = /^[a-z]*$/.test(reasoningEffort);
   const supported = provider === "json-gateway-v1" || provider === "chat-completions-v1";
   const liveConfigured = env.AI_MODE === "live" && supported &&
     !!model && validEndpoint(endpoint) && hourlyLimit > 0 && dailyBudget > 0 &&
     (provider !== "chat-completions-v1" || !!env.AI_API_KEY?.trim() || ["127.0.0.1","[::1]","localhost"].includes(new URL(endpoint).hostname));
-  const version = createHash("sha256").update(JSON.stringify([provider, fixture ? "" : endpoint, model, promptVersion, schemaVersion])).digest("hex");
+  const versionParts = [provider, fixture ? "" : endpoint, model, promptVersion, schemaVersion, ...(reasoningEffort ? [reasoningEffort] : [])];
+  const version = createHash("sha256").update(JSON.stringify(versionParts)).digest("hex");
   return {
     source: fixture ? "FIXTURE" : "LIVE", provider, model, promptVersion, schemaVersion, version,
-    enabled: (fixture || liveConfigured) && schemaVersion === "1" && timeoutMs > 0 && maxOutputTokens > 0 && contextLimit > 0,
-    timeoutMs, contextLimit, maxOutputTokens, hourlyLimit, dailyBudget,
-    adapter: fixture ? fixtureAdapter() : gatewayAdapter(endpoint, env.AI_API_KEY?.trim() || "", model, maxOutputTokens, provider),
+    enabled: (fixture || liveConfigured) && validEffort && schemaVersion === "1" && timeoutMs > 0 && maxOutputTokens > 0 && contextLimit > 0,
+    timeoutMs, contextLimit, maxOutputTokens, hourlyLimit, dailyBudget, reasoningEffort,
+    adapter: fixture ? fixtureAdapter() : gatewayAdapter(endpoint, env.AI_API_KEY?.trim() || "", model, maxOutputTokens, provider, reasoningEffort),
   };
 }
-function payload(input: ExplanationInput, model: string, maxOutputTokens: number, protocol: string) {
+function payload(input: ExplanationInput, model: string, maxOutputTokens: number, protocol: string, reasoningEffort = "") {
   if (protocol === "chat-completions-v1") return {
     model, messages: [
       { role: "system", content: instructions + "\nOutput JSON Schema:\n" + JSON.stringify(wireSchema) },
       { role: "user", content: JSON.stringify(input) },
     ],
     response_format: { type: "json_object" }, max_completion_tokens: maxOutputTokens,
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
   };
   return { model, instructions, input, outputSchema: wireSchema, maxOutputTokens };
 }
 // Byte-based reservation intentionally bounds ordinary byte-tokenized text conservatively.
 export function reservedTokens(input: ExplanationInput, config: Settings) {
-  return Buffer.byteLength(JSON.stringify(payload(input, config.model, config.maxOutputTokens, config.provider))) + config.maxOutputTokens;
+  return Buffer.byteLength(JSON.stringify(payload(input, config.model, config.maxOutputTokens, config.provider, config.reasoningEffort))) + config.maxOutputTokens;
 }
 function tokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647 ? value : null;
@@ -93,12 +98,12 @@ async function readEnvelope(response: Response): Promise<unknown> {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
-export function gatewayAdapter(endpoint: string, key: string, model: string, maxOutputTokens: number, protocol = "json-gateway-v1"): Adapter {
+export function gatewayAdapter(endpoint: string, key: string, model: string, maxOutputTokens: number, protocol = "json-gateway-v1", reasoningEffort = ""): Adapter {
   return async (input, signal) => {
     const response = await fetch(endpoint, {
       method: "POST", signal, redirect: "error", headers: {
         "Content-Type": "application/json", ...(key ? { Authorization: "Bearer " + key } : {}),
-      }, body: JSON.stringify(payload(input, model, maxOutputTokens, protocol)),
+      }, body: JSON.stringify(payload(input, model, maxOutputTokens, protocol, reasoningEffort)),
     });
     if (!response.ok) {
       await response.body?.cancel();
