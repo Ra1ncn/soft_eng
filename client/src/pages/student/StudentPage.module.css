@@ -187,6 +187,11 @@
   margin: 0;
   padding: 0;
 }
+/* The guidance label doubles as the explanation's fold toggle. */
+.guidanceToggle > button {
+  color: var(--color-link);
+  font-size: 14px;
+}
 .formFooter {
   display: grid;
   gap: var(--space-4);

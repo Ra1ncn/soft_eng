@@ -5,6 +5,7 @@ import {
   Button,
   ButtonLink,
   Card,
+  Disclosure,
   ReviewOption,
   StatusBadge,
 } from "../../components/ui/index.ts";
@@ -82,34 +83,39 @@ function Explanation({ path }: { path: string }) {
   if (state?.status === "READY") {
     const f = state.content;
     return (
-      <section className="explanation flow compact" aria-label="Explanation">
-        <small>
-          {state.source === "LIVE"
-            ? "AI-generated guidance"
-            : "Sample explanation"}
-        </small>
-        <h3>{f.concept}</h3>
-        <p>
-          <strong>What went wrong</strong>
-          <br />
-          {f.errorExplanation}
-        </p>
-        <p>
-          <strong>Correct reasoning</strong>
-          <br />
-          {f.correctReasoning}
-        </p>
-        <p>
-          <strong>Review suggestion</strong>
-          <br />
-          {f.reviewSuggestion}
-        </p>
-        {f.needsTeacherReview && (
-          <p>
-            <strong>Ask your teacher to review this question.</strong>{" "}
-            {f.teacherReviewReason}
-          </p>
-        )}
+      <section className="explanation" aria-label="Explanation">
+        {/* Folding keeps the saved explanation in the page, so reopening makes no new request. */}
+        <Disclosure
+          className={styles.guidanceToggle}
+          summary={
+            state.source === "LIVE"
+              ? "AI-generated guidance"
+              : "Sample explanation"
+          }
+        >
+          <div className="flow compact">
+            <h3>{f.concept}</h3>
+            <p>
+              <strong>What went wrong</strong>
+              <br />
+              {f.errorExplanation}
+            </p>
+            <Disclosure summary="Correct reasoning" defaultOpen={false}>
+              <p>{f.correctReasoning}</p>
+            </Disclosure>
+            <p>
+              <strong>Review suggestion</strong>
+              <br />
+              {f.reviewSuggestion}
+            </p>
+            {f.needsTeacherReview && (
+              <p>
+                <strong>Ask your teacher to review this question.</strong>{" "}
+                {f.teacherReviewReason}
+              </p>
+            )}
+          </div>
+        </Disclosure>
       </section>
     );
   }

@@ -37,6 +37,7 @@
 | TopNav | 白色胶囊导航，保留 Teacher/Student 路径，自动标识当前入口 |
 | Icon | 自绘几何线条的装饰性 SVG；搭配可读文字，默认 aria-hidden |
 | ReviewOption | Read-only answer row for result pages, shaped like AnswerOption. Takes `type`, `label`, `selected`, and `correct` (`null` when the key is unknown). The indicator shows the choice; a green border marks a correct answer, red a wrong choice, and "Missed" a correct answer that wasn't chosen. Render inside a `ul`. |
+| Disclosure | A chevron toggle row (› closed, ⌄ open) whose content folds with a height animation. Takes `summary`, `defaultOpen` (default `true`), `className`, and `children`. Closed content stays in the page but is `inert`. |
 | ConfirmDialog | Modal confirmation built on the native `dialog`. Takes `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `onConfirm`, and `onCancel`. Escape and a backdrop click both cancel. |
 | Select | Themed dropdown for picking one value. Takes `aria-label`, `value`, `options` (`value`, `label`), and `onChange`. Supports arrow keys, Home/End, Enter/Space, Escape, and Tab. |
 | QuestionNav | Numbered jump list: a sticky left column on desktop and a top strip at 700px and below. `items` takes `targetId` and optional `hasError`. Each target needs `tabIndex={-1}` and a `scroll-margin-top`. |
