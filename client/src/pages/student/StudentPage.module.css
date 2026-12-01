@@ -183,6 +183,10 @@
 .options label {
   overflow-wrap: anywhere;
 }
+.reviewList {
+  margin: 0;
+  padding: 0;
+}
 .formFooter {
   display: grid;
   gap: var(--space-4);

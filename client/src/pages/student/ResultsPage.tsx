@@ -5,11 +5,13 @@ import {
   Button,
   ButtonLink,
   Card,
+  ReviewOption,
   StatusBadge,
 } from "../../components/ui/index.ts";
 import { apiFetch } from "../../lib/apiFetch.ts";
 import { useResource } from "../../lib/useResource.ts";
 import { dateLabel, lateLabel, LoadState } from "../Workspace.tsx";
+import styles from "./StudentPage.module.css";
 
 function Explanation({ path }: { path: string }) {
   const [state, setState] = useState<ExplanationState | null>(null),
@@ -88,7 +90,7 @@ function Explanation({ path }: { path: string }) {
         </small>
         <h3>{f.concept}</h3>
         <p>
-          <strong>Your answer</strong>
+          <strong>What went wrong</strong>
           <br />
           {f.errorExplanation}
         </p>
@@ -196,20 +198,23 @@ export function ResultsPage() {
           </div>
         </Card>
         {data.questions.map((q, i) => {
-          const choices = (ids: string[] | null) =>
-            ids === null
-              ? "Unavailable"
-              : q.options
-                  .filter((o) => ids.includes(o.id))
-                  .map((o) => o.text)
-                  .join(" · ") || "No option selected";
+          const correctIds = q.correctOptionIds;
           return (
             <Card key={q.questionId}>
-              <div className="flow compact">
-                <div className="split">
-                  <small>Question {i + 1}</small>
+              <div className={styles.group}>
+                <div className={styles.cardHeading}>
+                  <h2>
+                    <span className={styles.visuallyHidden}>Question </span>
+                    {i + 1}.
+                  </h2>
                   <StatusBadge
-                    status={q.outcome === "CORRECT" ? "success" : "neutral"}
+                    status={
+                      q.outcome === "CORRECT"
+                        ? "success"
+                        : q.outcome === "INCORRECT"
+                          ? "error"
+                          : "neutral"
+                    }
                   >
                     {q.outcome === "CORRECT"
                       ? "Correct"
@@ -220,17 +225,26 @@ export function ResultsPage() {
                           : "Grade unavailable"}
                   </StatusBadge>
                 </div>
-                <h2>{q.prompt}</h2>
-                <p>
-                  <strong>Your choice</strong>
-                  <br />
-                  {choices(q.selectedOptionIds)}
-                </p>
-                <p>
-                  <strong>Correct answer</strong>
-                  <br />
-                  {choices(q.correctOptionIds)}
-                </p>
+                <h3 className={styles.prompt}>{q.prompt}</h3>
+                {q.outcome === "UNANSWERED" && (
+                  <p className={styles.hint}>You didn’t answer this question.</p>
+                )}
+                {correctIds === null && (
+                  <p className={styles.hint}>
+                    The answer key isn’t available for this quiz.
+                  </p>
+                )}
+                <ul className={`${styles.options} ${styles.reviewList}`} aria-label="Answer review">
+                  {q.options.map((o) => (
+                    <ReviewOption
+                      key={o.id}
+                      type={q.type === "SINGLE_CHOICE" ? "radio" : "checkbox"}
+                      label={o.text}
+                      selected={q.selectedOptionIds.includes(o.id)}
+                      correct={correctIds === null ? null : correctIds.includes(o.id)}
+                    />
+                  ))}
+                </ul>
                 {q.explanationEligible && (
                   <Explanation
                     path={
