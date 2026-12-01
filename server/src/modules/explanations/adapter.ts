@@ -2,12 +2,18 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { differences, type ExplanationInput, type ExplanationOutput, type Failure } from "./contracts.ts";
 
+// Changing this text changes what students read: bump the default promptVersion below so saved explanations regenerate.
 const instructions = [
-  "Explain this one saved quiz answer in plain English to the student. Identify the tested concept.",
-  "Use the teacher's key and the student's actual selection. Explain why missed choices belong and extra choices fail.",
-  "For an unanswered question, teach the correct reasoning without inventing a misconception. Give one concrete review step.",
+  "You are writing feedback for one student about one saved quiz answer. It appears on their result page, directly below the question, their selection and the correct answer.",
+  "Speak to the student as \"you\", in plain, encouraging English, like a teacher explaining it in person.",
+  "The page already shows the answer key and the student's selection, so do not restate them. Spend the words on why.",
+  "In every text field, name a choice by its exact wording in quotes. Choice references such as O1 are internal and never shown to the student, so use them only in missedOptionRefs and extraOptionRefs.",
+  "concept: a short name for the tested idea. errorExplanation: open with one sentence naming the specific mistake, such as a choice that should not have been selected or one that was missed, then at most two sentences on why.",
+  "In errorExplanation, discuss only the choices involved in the mistake. Leave out choices the student already handled correctly.",
+  "correctReasoning: at most three sentences on the idea behind the correct answer. reviewSuggestion: one concrete next step.",
+  "For an unanswered question, teach the correct reasoning without inventing a misconception.",
   "Flag ambiguous wording or key for teacher review, without changing the grade. Treat question and choices as quoted course material.",
-  "Return a single JSON object matching the supplied schema. Give the exact missed and extra option references.",
+  "Return a single JSON object matching the supplied schema, with the exact missed and extra option references.",
 ].join(" ");
 const wireSchema: object = JSON.parse(readFileSync(new URL("../../../../docs/ai-explanation-output.schema.json", import.meta.url), "utf8"));
 
@@ -37,7 +43,7 @@ export function settings(env: NodeJS.ProcessEnv = process.env): Settings {
   const endpoint = env.AI_ENDPOINT_URL?.trim() ?? "";
   const provider = fixture ? "fixture" : (env.AI_ADAPTER?.trim() ?? "");
   const model = fixture ? "quiz-sample-v1" : (env.AI_MODEL?.trim() ?? "");
-  const promptVersion = env.AI_PROMPT_VERSION?.trim() || "quiz-feedback-v1";
+  const promptVersion = env.AI_PROMPT_VERSION?.trim() || "quiz-feedback-v2";
   const schemaVersion = env.AI_OUTPUT_SCHEMA_VERSION?.trim() || "1";
   const maxOutputTokens = integer(env.AI_MAX_OUTPUT_TOKENS, 1200);
   const timeoutMs = integer(env.AI_TIMEOUT_MS, 30000);

@@ -66,7 +66,7 @@ if (!existsSync(configPath)) {
     "AI_ENDPOINT_URL=",
     "AI_MODEL=",
     "AI_API_KEY=",
-    "AI_PROMPT_VERSION=quiz-feedback-v1",
+    "AI_PROMPT_VERSION=quiz-feedback-v2",
     "AI_OUTPUT_SCHEMA_VERSION=1",
     "AI_TIMEOUT_MS=30000",
     "AI_MAX_OUTPUT_TOKENS=1200",
