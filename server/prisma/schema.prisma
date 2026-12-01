@@ -17,24 +17,56 @@ enum QuestionType {
   MULTIPLE_SELECT
 }
 
+enum QuizState {
+  DRAFT
+  PUBLISHED
+  LEGACY_CLOSED
+}
+
+enum AnswerOutcome {
+  CORRECT
+  INCORRECT
+  UNANSWERED
+}
+
+enum GradeStatus {
+  GRADED
+  HISTORICAL_UNAVAILABLE
+}
+
+enum Lateness {
+  ON_TIME
+  LATE
+  UNKNOWN_HISTORICAL
+}
+
 model User {
-  id          String       @id @default(cuid())
-  name        String
-  email       String       @unique
-  role        Role
-  createdAt   DateTime     @default(now())
-  quizzes     Quiz[]
-  submissions Submission[]
+  id             String              @id @default(cuid())
+  name           String
+  email          String              @unique
+  passwordHash   String?
+  sessions       Session[]
+  participations QuizParticipation[]
+  role           Role
+  createdAt      DateTime            @default(now())
+  quizzes        Quiz[]
+  submissions    Submission[]
 }
 
 model Quiz {
-  id          String       @id @default(cuid())
-  title       String
-  teacherId   String
-  teacher     User         @relation(fields: [teacherId], references: [id])
-  createdAt   DateTime     @default(now())
-  questions   Question[]
-  submissions Submission[]
+  id             String              @id @default(cuid())
+  state          QuizState           @default(DRAFT)
+  revision       Int                 @default(1)
+  deadlineAt     DateTime?
+  publishedAt    DateTime?
+  accessCode     String?             @unique
+  participations QuizParticipation[]
+  title          String
+  teacherId      String
+  teacher        User                @relation(fields: [teacherId], references: [id])
+  createdAt      DateTime            @default(now())
+  questions      Question[]
+  submissions    Submission[]
 }
 
 model Question {
@@ -63,24 +95,96 @@ model Option {
 }
 
 model Submission {
-  id          String             @id @default(cuid())
-  quizId      String
-  quiz        Quiz               @relation(fields: [quizId], references: [id])
-  studentId   String
-  student     User               @relation(fields: [studentId], references: [id])
-  submittedAt DateTime           @default(now())
-  answers     SubmissionAnswer[]
+  id             String             @id @default(cuid())
+  quizId         String
+  quiz           Quiz               @relation(fields: [quizId], references: [id])
+  studentId      String
+  student        User               @relation(fields: [studentId], references: [id])
+  submittedAt    DateTime           @default(now())
+  answers        SubmissionAnswer[]
+  deadlineAt     DateTime?
+  lateness       Lateness           @default(UNKNOWN_HISTORICAL)
+  gradeStatus    GradeStatus        @default(HISTORICAL_UNAVAILABLE)
+  earnedPoints   Int?
+  possiblePoints Int?
+  gradingVersion String?
 
   @@unique([quizId, studentId])
 }
 
 model SubmissionAnswer {
-  id              String     @id @default(cuid())
+  id              String          @id @default(cuid())
   submissionId    String
-  submission      Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  submission      Submission      @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   questionId      String
-  question        Question   @relation(fields: [questionId], references: [id])
+  question        Question        @relation(fields: [questionId], references: [id])
   selectedOptions Option[]
+  outcome         AnswerOutcome?
+  earnedPoints    Int?
+  possiblePoints  Int?
+  explanations    AiExplanation[]
 
   @@unique([submissionId, questionId])
+}
+
+model Session {
+  id        String   @id
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  csrfToken String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model QuizParticipation {
+  studentId String
+  quizId    String
+  student   User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@id([studentId, quizId])
+}
+
+model AiExplanation {
+  id                 String           @id @default(cuid())
+  submissionAnswerId String
+  submissionAnswer   SubmissionAnswer @relation(fields: [submissionAnswerId], references: [id], onDelete: Cascade)
+  generationVersion  String
+  source             String
+  status             String
+  attempt            Int
+  attemptId          String           @unique
+  leaseExpiresAt     DateTime?
+  content            Json?
+  failureReason      String?
+  generatedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  usage              AiUsage[]
+
+  @@unique([submissionAnswerId, generationVersion])
+}
+
+model AiUsage {
+  id             String        @id
+  explanationId  String
+  explanation    AiExplanation @relation(fields: [explanationId], references: [id], onDelete: Cascade)
+  studentId      String
+  source         String
+  provider       String
+  model          String
+  promptVersion  String
+  schemaVersion  String
+  reservedTokens Int
+  chargedTokens  Int
+  inputTokens    Int?
+  outputTokens   Int?
+  outcome        String
+  startedAt      DateTime      @default(now())
+  finishedAt     DateTime?
+
+  @@index([studentId, source, startedAt])
+  @@index([source, startedAt])
 }

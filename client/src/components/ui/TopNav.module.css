@@ -5,3 +5,6 @@
 .link { padding: 9px 17px; color: var(--color-text); text-decoration: none; border-radius: var(--radius-pill); font-size: 14px; font-weight: 500; }
 .link:hover, .active { background: var(--color-surface-sage); }
 @media (max-width: 480px) { .nav { padding: 8px 10px 8px 14px; gap: var(--space-2); min-height: 62px; } .brand { font-size: 16px; gap: 7px; } .link { padding: 9px 11px; } .links { gap: 0; } }
+
+button.link { border: 0; cursor: pointer; background: transparent; }
+@media(max-width:480px){.link{font-size:12px;} .brand{font-size:15px;}}

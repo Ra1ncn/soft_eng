@@ -9,6 +9,7 @@ import {
   TextInput,
 } from "../../components/ui/index.ts";
 import { studentApi, studentErrorMessage } from "./studentApi.ts";
+import { JoinForm, dateLabel } from "../Workspace.tsx";
 import entryStyles from "../EntryPage.module.css";
 import styles from "./StudentPage.module.css";
 
@@ -19,11 +20,6 @@ export function formatSubmittedAt(value: string) {
   }).format(new Date(value));
 }
 
-export const demoFooter = (
-  <p className={entryStyles.detail}>
-    Demo space · Real sign-in is not connected yet.
-  </p>
-);
 
 export function StudentPage() {
   const [data, setData] = useState<QuizListResponse | null>(null);
@@ -57,15 +53,14 @@ export function StudentPage() {
       <header className={entryStyles.header}>
         <p className={entryStyles.eyebrow}>Student space</p>
         <h1>
-          A fresh question.
-          <br />A new perspective.
+          Your classroom
         </h1>
         <p className={entryStyles.lead}>
-          Choose a quiz, explore the questions, and send your answers when
-          you’re ready.
+          Join a quiz with the code from your teacher, or reopen a saved result.
         </p>
       </header>
       <section className={styles.stack} aria-labelledby="student-quizzes-title">
+        <JoinForm/>
         <div className={styles.listToolbar}>
           <div>
             <h2 id="student-quizzes-title" className={styles.sectionTitle}>
@@ -74,7 +69,7 @@ export function StudentPage() {
             <p className={styles.hint}>
               {data
                 ? `${data.quizzes.length} ${data.quizzes.length === 1 ? "quiz" : "quizzes"} available in your workspace.`
-                : "A little room for learning."}
+                : "Loading your quizzes…"}
             </p>
           </div>
           <Button
@@ -118,8 +113,8 @@ export function StudentPage() {
             <span className={styles.symbol}>
               <Icon name="book" />
             </span>
-            <h2>A little space for what’s next.</h2>
-            <p>Your teacher’s quizzes will appear here when they are saved.</p>
+            <h2>No joined quizzes yet</h2>
+            <p>Enter a quiz code above to get started.</p>
           </Card>
         ) : filtered?.length === 0 ? (
           <Card className={styles.stateCard}>
@@ -143,6 +138,7 @@ export function StudentPage() {
                   <p className={styles.hint}>
                     {quiz.questionCount}{" "}
                     {quiz.questionCount === 1 ? "question" : "questions"}
+                    {quiz.deadlineAt && <> · Due {dateLabel(quiz.deadlineAt)}</>}
                     {quiz.submittedAt && (
                       <> · Submitted {formatSubmittedAt(quiz.submittedAt)}</>
                     )}
@@ -155,9 +151,9 @@ export function StudentPage() {
                 </div>
                 <ButtonLink
                   variant={quiz.submittedAt ? "secondary" : "primary"}
-                  to={`/student/quizzes/${encodeURIComponent(quiz.id)}`}
+                  to={quiz.submissionId ? "/student/results/"+quiz.submissionId : "/student/quizzes/"+quiz.id}
                 >
-                  {quiz.submittedAt ? "View submission" : "Open quiz"}
+                  {quiz.submittedAt ? "View result" : "Open quiz"}
                   <Icon name="arrow" />
                 </ButtonLink>
               </Card>
@@ -165,7 +161,6 @@ export function StudentPage() {
           </div>
         )}
       </section>
-      {demoFooter}
     </>
   );
 }

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quiz explanation output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "concept", "errorExplanation", "correctReasoning", "reviewSuggestion",
+    "missedOptionRefs", "extraOptionRefs", "needsTeacherReview", "teacherReviewReason"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1" },
+    "concept": { "type": "string", "pattern": "\\S", "maxLength": 240 },
+    "errorExplanation": { "type": "string", "pattern": "\\S", "maxLength": 1200 },
+    "correctReasoning": { "type": "string", "pattern": "\\S", "maxLength": 1200 },
+    "reviewSuggestion": { "type": "string", "pattern": "\\S", "maxLength": 480 },
+    "missedOptionRefs": { "$ref": "#/$defs/refList" },
+    "extraOptionRefs": { "$ref": "#/$defs/refList" },
+    "needsTeacherReview": { "type": "boolean" },
+    "teacherReviewReason": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "\\S", "maxLength": 480 }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "needsTeacherReview": { "const": true } } },
+      "then": { "properties": { "teacherReviewReason": { "type": "string" } } },
+      "else": { "properties": { "teacherReviewReason": { "type": "null" } } }
+    }
+  ],
+  "$defs": {
+    "refList": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^O[1-9][0-9]*$" }
+    }
+  }
+}

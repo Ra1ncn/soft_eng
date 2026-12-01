@@ -24,7 +24,7 @@ it("数据库故障只返回通用 500", async () => {
   mocks.query.mockRejectedValue(originalError);
   const response = await request(app).get("/api/health");
   expect(response.status).toBe(500);
-  expect(response.body).toEqual({ error: { code: "INTERNAL_ERROR", message: "服务器内部错误" } });
+  expect(response.body).toEqual({ error: { code: "INTERNAL_ERROR", message: "An unexpected server error occurred." } });
   expect(console.error).toHaveBeenCalledTimes(1);
   expect(vi.mocked(console.error).mock.calls[0]?.[0]).toBe(originalError);
 });
@@ -43,14 +43,14 @@ it("未知 API 路由返回统一 404", async () => {
 });
 it("D submission endpoint requires a student identity", async () => {
   const response = await request(app).post("/api/quizzes/quiz-demo/submissions").send({ answers: [] });
-  expect(response.status).toBe(403);
-  expect(response.body.error.code).toBe("FORBIDDEN");
+  expect(response.status).toBe(401);
+  expect(response.body.error.code).toBe("UNAUTHENTICATED");
 });
 it("C read routes enforce the student role before querying", async () => {
   for (const path of ["/api/quizzes", "/api/quizzes/quiz-demo"]) {
     const response = await request(app).get(path);
-    expect(response.status).toBe(403);
-    expect(response.body.error.code).toBe("FORBIDDEN");
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHENTICATED");
   }
 });
 it("Zod 字段错误使用点分路径", async () => {

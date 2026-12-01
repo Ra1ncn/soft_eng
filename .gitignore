@@ -7,3 +7,8 @@ coverage/
 server/src/generated/
 .DS_Store
 *.log
+
+.quiz-tools/
+.quiz-local/
+
+output/ai-evaluation/

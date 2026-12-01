@@ -1,18 +1,21 @@
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { routerApp } from "../quizzes/routeTestSupport.ts";
+import { resultsRouter, submissionsRouter } from "./routes.ts";
+import { gradeSelection, submissionLateness } from "./grading.ts";
 import { SubmitResponse } from "@quiz/shared";
 import { Prisma } from "../../generated/prisma/client.ts";
 
 const mocks = vi.hoisted(() => ({
-  user: vi.fn(), quiz: vi.fn(), existing: vi.fn(), create: vi.fn(),
+  result: vi.fn(), quiz: vi.fn(), existing: vi.fn(), create: vi.fn(),
   transaction: vi.fn(), winner: vi.fn(),
 }));
 vi.mock("../../lib/prisma.ts", () => ({ prisma: {
-  user: { findUnique: mocks.user },
   $transaction: mocks.transaction,
-  submission: { findUnique: mocks.winner },
+  submission: { findUnique: mocks.winner, findFirst: mocks.result },
 } }));
-import { app } from "../../app.ts";
+vi.mock("../../auth/getCurrentUser.ts", async () => ({ requireRole: (await import("../quizzes/routeTestSupport.ts")).testRole }));
+const app = routerApp(["/api/quizzes/:quizId/submissions",submissionsRouter],["/api/submissions",resultsRouter]);
 
 const receipt = { id: "submission-1", submittedAt: new Date("2026-11-04T18:00:00.000Z") };
 const body = { answers: [
@@ -21,7 +24,7 @@ const body = { answers: [
 ] };
 const post = (payload: object = body, role: string | undefined = "STUDENT") => {
   const call = request(app).post("/api/quizzes/quiz-demo/submissions");
-  if (role !== undefined) call.set("X-Demo-Role", role);
+  if (role !== undefined) call.set("X-Test-Role", role);
   return call.send(payload);
 };
 const conflict = (meta: Record<string, unknown>) => new Prisma.PrismaClientKnownRequestError(
@@ -31,18 +34,15 @@ const conflict = (meta: Record<string, unknown>) => new Prisma.PrismaClientKnown
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  mocks.user.mockImplementation(async ({ where }) => ({
-    id: where.id, role: where.id === "teacher-demo" ? "TEACHER" : "STUDENT",
-  }));
-  mocks.quiz.mockResolvedValue({ questions: [
-    { id: "q1", type: "SINGLE_CHOICE", options: [{ id: "o1" }, { id: "o2" }] },
-    { id: "q2", type: "MULTIPLE_SELECT", options: [{ id: "o3" }, { id: "o4" }] },
+  mocks.quiz.mockResolvedValue({ state: "PUBLISHED", deadlineAt: new Date("2000-01-01Z"), questions: [
+    { id: "q1", type: "SINGLE_CHOICE", options: [{ id: "o1", isCorrect:true }, { id: "o2", isCorrect:false }] },
+    { id: "q2", type: "MULTIPLE_SELECT", options: [{ id: "o3", isCorrect:true }, { id: "o4", isCorrect:true }] },
   ] });
   mocks.existing.mockResolvedValue(null);
   mocks.create.mockResolvedValue(receipt);
   mocks.winner.mockResolvedValue(receipt);
   mocks.transaction.mockImplementation(async (operation) => operation({
-    quiz: { findUnique: mocks.quiz },
+    quiz: { findFirst: mocks.quiz },
     submission: { findUnique: mocks.existing, create: mocks.create },
   }));
 });
@@ -50,14 +50,14 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("POST /api/quizzes/:quizId/submissions", () => {
   it("saves single/multiple selections in a transaction and returns the C receipt", async () => {
-    const response = await post({ ...body, studentId: "forged-student" });
+    const response = await post(body);
     expect(response.status).toBe(201);
     expect(response.body).toEqual({ submissionId: receipt.id, submittedAt: receipt.submittedAt.toISOString() });
     expect(SubmitResponse.safeParse(response.body).success).toBe(true);
     expect(mocks.transaction).toHaveBeenCalledOnce();
-    expect(mocks.quiz.mock.calls[0]![0].where).toEqual({ id: "quiz-demo" });
-    expect(mocks.create.mock.calls[0]![0].data).toEqual({
-      quizId: "quiz-demo", studentId: "student-demo", answers: { create: [
+    expect(mocks.quiz.mock.calls[0]![0].where).toMatchObject({ id: "quiz-demo", participations:{some:{studentId:"student-demo"}} });
+    expect(mocks.create.mock.calls[0]![0].data).toMatchObject({
+      quizId: "quiz-demo", studentId: "student-demo", earnedPoints:2, possiblePoints:2, lateness:"LATE", gradeStatus:"GRADED", answers: { create: [
         { questionId: "q1", selectedOptions: { connect: [{ id: "o1" }] } },
         { questionId: "q2", selectedOptions: { connect: [{ id: "o3" }, { id: "o4" }] } },
       ] },
@@ -70,31 +70,25 @@ describe("POST /api/quizzes/:quizId/submissions", () => {
   ])("persists every unanswered question for %j", async (payload) => {
     expect((await post(payload)).status).toBe(201);
     expect(mocks.create.mock.calls[0]![0].data.answers.create).toEqual([
-      { questionId: "q1", selectedOptions: { connect: [] } },
-      { questionId: "q2", selectedOptions: { connect: [] } },
+      { questionId: "q1", outcome:"UNANSWERED",earnedPoints:0,possiblePoints:1, selectedOptions: { connect: [] } },
+      { questionId: "q2", outcome:"UNANSWERED",earnedPoints:0,possiblePoints:1, selectedOptions: { connect: [] } },
     ]);
   });
 
   it("fills omitted questions without dropping supplied selections", async () => {
     expect((await post({ answers: [body.answers[0]] })).status).toBe(201);
     expect(mocks.create.mock.calls[0]![0].data.answers.create[1]).toEqual({
-      questionId: "q2", selectedOptions: { connect: [] },
+      questionId: "q2", outcome:"UNANSWERED",earnedPoints:0,possiblePoints:1, selectedOptions: { connect: [] },
     });
   });
 
   it.each(["", "ADMIN", "student", "TEACHER"])("rejects identity %s before opening a transaction", async (role) => {
-    expect((await post({}, role)).status).toBe(403);
+    expect((await post({}, role)).status).toBe(role === "TEACHER" ? 403 : 401);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it("rejects missing identity", async () => {
-    expect((await request(app).post("/api/quizzes/quiz-demo/submissions").send(body)).status).toBe(403);
-    expect(mocks.transaction).not.toHaveBeenCalled();
-  });
-
-  it("handles an absent seed student without writing", async () => {
-    mocks.user.mockResolvedValue(null);
-    expect((await post()).status).toBe(500);
+    expect((await request(app).post("/api/quizzes/quiz-demo/submissions").send(body)).status).toBe(401);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
@@ -179,7 +173,49 @@ describe("POST /api/quizzes/:quizId/submissions", () => {
     mocks.create.mockRejectedValue(new Error("private database details"));
     const response = await post();
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: { code: "INTERNAL_ERROR", message: "服务器内部错误" } });
+    expect(response.body.error.code).toBe("INTERNAL_ERROR");
+    expect(response.text).not.toContain("private database details");
     expect(mocks.winner).not.toHaveBeenCalled();
+  });
+});
+
+describe("grading boundaries", () => {
+  it.each([
+    [["b","a"], "CORRECT", 1], [["a"], "INCORRECT", 0], [["a","b","c"], "INCORRECT", 0],
+    [["a","c"], "INCORRECT", 0], [[], "UNANSWERED", 0],
+  ] as const)("grades %s against {a,b}", (selected, outcome, earnedPoints) => {
+    expect(gradeSelection(selected, ["a","b"])).toEqual({ outcome, earnedPoints, possiblePoints:1 });
+  });
+  it.each([[-1,"ON_TIME"],[0,"ON_TIME"],[1,"LATE"]] as const)("compares receipt at deadline plus %i ms", (delta, expected) => {
+    expect(submissionLateness(new Date(1000+delta),new Date(1000))).toBe(expected);
+  });
+});
+
+describe("stored results", () => {
+  const result = {
+    id:"s", gradeStatus:"GRADED", earnedPoints:0, possiblePoints:1, submittedAt:receipt.submittedAt, deadlineAt:null,
+    lateness:"UNKNOWN_HISTORICAL", quiz:{ id:"q", title:"Example" }, answers:[{
+      outcome:"INCORRECT", earnedPoints:0, possiblePoints:1, selectedOptions:[{id:"wrong"}],
+      question:{id:"q1", prompt:"Pick one", type:"SINGLE_CHOICE", options:[
+        {id:"wrong",text:"A",isCorrect:false}, {id:"key",text:"B",isCorrect:true},
+      ]},
+    }],
+  };
+  it("reads a saved grade scoped to the session owner and exposes only the result DTO", async () => {
+    mocks.result.mockResolvedValue(result);
+    const res = await request(app).get("/api/submissions/s/result").set("X-Test-Role","STUDENT");
+    expect(res.status).toBe(200);
+    expect(mocks.result.mock.calls[0][0].where).toEqual({id:"s",studentId:"student-demo"});
+    expect(res.body.questions[0]).toMatchObject({ correctOptionIds:["key"],selectedOptionIds:["wrong"],explanationEligible:true });
+    expect(res.text).not.toContain("isCorrect");
+  });
+  it("disables explanation and key disclosure for unverified historical records", async () => {
+    mocks.result.mockResolvedValue({...result,gradeStatus:"HISTORICAL_UNAVAILABLE",earnedPoints:null,possiblePoints:null});
+    const res = await request(app).get("/api/submissions/s/result").set("X-Test-Role","STUDENT");
+    expect(res.body.questions[0]).toMatchObject({outcome:null,correctOptionIds:null,explanationEligible:false});
+  });
+  it("hides an inaccessible result", async () => {
+    mocks.result.mockResolvedValue(null);
+    await request(app).get("/api/submissions/missing/result").set("X-Test-Role","STUDENT").expect(404);
   });
 });

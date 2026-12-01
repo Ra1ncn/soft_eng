@@ -1,5 +1,6 @@
-import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import dotenv from "dotenv";
+dotenv.config({ path: [".env", ".env.mac"], quiet: true });
+import { defineConfig } from "prisma/config";
 
 export default defineConfig({
   schema: "server/prisma/schema.prisma",
@@ -7,5 +8,5 @@ export default defineConfig({
     path: "server/prisma/migrations",
     seed: "npm run db:seed",
   },
-  datasource: { url: env("DATABASE_URL") },
+  datasource: { url: process.env.DATABASE_URL },
 });

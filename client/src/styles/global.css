@@ -15,3 +15,29 @@ img, svg { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+.pageIntro { max-width: 760px; margin: 12px 0 32px; }
+.pageIntro small, .flow small, .scoreCard small { display:block; font-weight:600; color:var(--color-link); margin-bottom:8px; }
+.pageIntro h1 { font-size:clamp(40px,6vw,68px); }
+.pageIntro p, .deadlineNote { margin-top:12px; color:var(--color-text-muted); }
+.loginLayout { display:grid; grid-template-columns:1.1fr 1fr; align-items:start; gap:clamp(24px,6vw,80px); max-width:940px; margin:8vh auto; }
+.flow,.editorFields { display:grid; gap:20px; min-width:0; }
+.flow.compact { gap:12px; }
+.flow > button,.flow > .badge { justify-self:start; }
+.toolbar { margin-block:20px; }
+.split,.actionsRow,.scoreCard,.joinForm { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.actionsRow { justify-content:flex-start; }
+.joinForm { align-items:flex-end; justify-content:flex-start; }
+.joinForm > div { flex:1 1 220px; max-width:440px; }
+.editorFields { margin:0; border:0; padding:0; }
+.scoreCard { background:var(--color-surface-sage); }
+.scoreCard h2 { font-size:48px; }
+.explanation { border-left:4px solid var(--color-link); padding:14px 20px; background:var(--color-surface-soft); }
+.accessCode { letter-spacing:.12em; margin-left:10px; }
+.errorLine { color:var(--color-error); }
+.boot { margin:12vh auto; max-width:600px; padding:24px; }
+.tableWrap { overflow-x:auto; }
+.roster { width:100%; border-collapse:collapse; }
+.roster td,.roster th { text-align:left; border-bottom:1px solid var(--color-border); padding:12px 8px; }
+.srOnly { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); }
+@media(max-width:700px){.loginLayout{grid-template-columns:1fr;gap:12px;margin:16px 0;}.pageIntro{margin-bottom:24px;}.scoreCard{align-items:flex-start;}}

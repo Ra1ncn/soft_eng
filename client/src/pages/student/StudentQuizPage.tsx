@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useParams } from "react-router";
+import { Navigate, useParams } from "react-router";
 import type { QuizDetailResponse, SubmitResponse } from "@quiz/shared";
 import {
   AnswerOption,
@@ -17,13 +17,10 @@ import {
   toggleAnswer,
   type Answers,
 } from "./quizAnswers.ts";
-import { demoFooter, formatSubmittedAt } from "./StudentPage.tsx";
+import { useSession } from "../../lib/session.tsx";
+import { dateLabel } from "../Workspace.tsx";
 import entryStyles from "../EntryPage.module.css";
 import styles from "./StudentPage.module.css";
-
-// The foundation has one fixed demo student. Keep drafts per tab and validate them
-// against fresh question/option IDs; this is not a server submission record.
-const draftKey = (id: string) => `quiz-studio:student-demo:draft:v1:${id}`;
 
 function moveToQuestion(index: number) {
   const target = document.getElementById(`student-question-${index}`);
@@ -105,63 +102,8 @@ function SubmitDialog({
   );
 }
 
-function SubmittedState({
-  quiz,
-  receipt,
-}: {
-  quiz: QuizDetailResponse;
-  receipt?: SubmitResponse;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-    window.scrollTo({ top: 0 });
-  }, []);
-  const submittedAt = receipt?.submittedAt ?? quiz.submittedAt!;
-  return (
-    <>
-      <header className={entryStyles.header}>
-        <p className={entryStyles.eyebrow}>Student space</p>
-        <h1 ref={heading} tabIndex={-1}>
-          {receipt ? "Your answers are in." : "You’ve done this one."}
-        </h1>
-        <p className={entryStyles.lead}>
-          {receipt
-            ? "A little progress, safely saved. Thanks for taking the time."
-            : "Your submission is saved. Each quiz accepts one submission."}
-        </p>
-      </header>
-      <Card className={styles.stateCard}>
-        <div>
-          <StatusBadge status="success">Submitted successfully</StatusBadge>
-        </div>
-        <h2>{quiz.title}</h2>
-        <dl className={styles.receipt}>
-          <div>
-            <dt>Submitted</dt>
-            <dd>{formatSubmittedAt(submittedAt)}</dd>
-          </div>
-          {receipt && (
-            <div>
-              <dt>Submission ID</dt>
-              <dd>
-                <code>{receipt.submissionId}</code>
-              </dd>
-            </div>
-          )}
-        </dl>
-        <div className={styles.actions}>
-          <ButtonLink to="/student">
-            Back to quizzes <Icon name="arrow" />
-          </ButtonLink>
-        </div>
-      </Card>
-      {demoFooter}
-    </>
-  );
-}
-
-function QuizSession({ id }: { id: string }) {
+function QuizSession({ id, userId }: { id: string; userId:string }) {
+  const draftStorageKey = "quiz-studio:"+userId+":draft:v2:"+id;
   const [quiz, setQuiz] = useState<QuizDetailResponse | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [loadError, setLoadError] = useState("");
@@ -187,11 +129,12 @@ function QuizSession({ id }: { id: string }) {
         if (controller.signal.aborted) return;
         let restored: Answers = {};
         try {
-          if (loaded.submittedAt) sessionStorage.removeItem(draftKey(id));
+          sessionStorage.removeItem("quiz-studio:student-demo:draft:v1:"+id);
+          if (loaded.submittedAt) sessionStorage.removeItem(draftStorageKey);
           else
             restored = restoreAnswers(
               loaded,
-              JSON.parse(sessionStorage.getItem(draftKey(id)) || "{}"),
+              JSON.parse(sessionStorage.getItem(draftStorageKey) || "{}"),
             );
         } catch {
           setDraftAvailable(false);
@@ -204,7 +147,7 @@ function QuizSession({ id }: { id: string }) {
           setLoadError(studentErrorMessage(error));
       });
     return () => controller.abort();
-  }, [id, refresh]);
+  }, [id, refresh,draftStorageKey]);
 
   useEffect(() => {
     if (quiz && !quiz.submittedAt) {
@@ -215,11 +158,11 @@ function QuizSession({ id }: { id: string }) {
   useEffect(() => {
     if (!quiz || quiz.submittedAt || receipt) return;
     try {
-      sessionStorage.setItem(draftKey(id), JSON.stringify(answers));
+      sessionStorage.setItem(draftStorageKey, JSON.stringify(answers));
     } catch {
       setDraftAvailable(false);
     }
-  }, [answers, id, quiz, receipt]);
+  }, [answers, draftStorageKey, quiz, receipt]);
   useEffect(() => {
     if (submitError && !confirming) errorRef.current?.focus();
   }, [submitError, confirming]);
@@ -246,7 +189,7 @@ function QuizSession({ id }: { id: string }) {
         setReceipt(result.receipt);
       }
       try {
-        sessionStorage.removeItem(draftKey(id));
+        sessionStorage.removeItem(draftStorageKey);
       } catch {
         /* The server has confirmed that this quiz is submitted. */
       }
@@ -281,7 +224,6 @@ function QuizSession({ id }: { id: string }) {
             </ButtonLink>
           </div>
         </Card>
-        {demoFooter}
       </>
     );
   if (!quiz)
@@ -291,8 +233,8 @@ function QuizSession({ id }: { id: string }) {
         <p>Opening your quiz…</p>
       </Card>
     );
-  if (receipt || quiz.submittedAt)
-    return <SubmittedState quiz={quiz} receipt={receipt ?? undefined} />;
+  const resultId = receipt?.submissionId ?? quiz.submissionId;
+  if (resultId) return <Navigate to={"/student/results/"+encodeURIComponent(resultId)} replace />;
 
   const count = answeredCount(quiz, answers);
   function requestConfirmation(event: FormEvent<HTMLFormElement>) {
@@ -311,6 +253,7 @@ function QuizSession({ id }: { id: string }) {
           Take your time. Choose one answer for single-choice questions, or
           every option that applies for multiple-select questions.
         </p>
+        <p className="deadlineNote">{quiz.deadlineAt ? "Due "+dateLabel(quiz.deadlineAt)+". " : ""}{quiz.deadlineAt && Date.now()>Date.parse(quiz.deadlineAt) ? "The deadline has passed. " : ""}You can submit once. Late submissions are accepted without a score penalty.</p>
       </header>
       {quiz.questions.length === 0 ? (
         <Card className={styles.stateCard}>
@@ -477,12 +420,12 @@ function QuizSession({ id }: { id: string }) {
           onSubmit={() => void submit()}
         />
       )}
-      {demoFooter}
     </>
   );
 }
 
 export function StudentQuizPage() {
   const { quizId } = useParams<{ quizId: string }>();
-  return <QuizSession key={quizId} id={quizId ?? ""} />;
+  const {user}=useSession();
+  return <QuizSession key={user!.id+quizId} userId={user!.id} id={quizId ?? ""} />;
 }

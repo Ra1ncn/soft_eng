@@ -10,7 +10,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("loads the list with the shared STUDENT header and list envelope", async () => {
+it("loads the list with session credentials and list envelope", async () => {
   const body = {
     quizzes: [
       { id: "quiz-1", title: "Quiz", questionCount: 2, submittedAt: null },
@@ -21,7 +21,7 @@ it("loads the list with the shared STUDENT header and list envelope", async () =
   await expect(studentApi.list()).resolves.toEqual(body);
   expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/quizzes");
   const headers = fetchMock.mock.calls[0]?.[1].headers as Headers;
-  expect(headers.get("X-Demo-Role")).toBe("STUDENT");
+  expect(headers.has("X-Demo-Role")).toBe(false);
 });
 
 it("reads a flat detail response and URL-encodes the quiz ID", async () => {
@@ -52,7 +52,7 @@ it("posts optionIds and accepts the shared flat submission receipt", async () =>
   const options = fetchMock.mock.calls[0]?.[1];
   expect(options.method).toBe("POST");
   expect(JSON.parse(options.body)).toEqual(payload);
-  expect((options.headers as Headers).get("X-Demo-Role")).toBe("STUDENT");
+  expect((options.headers as Headers).has("X-Demo-Role")).toBe(false);
 });
 
 it("rejects malformed list responses instead of showing fabricated data", async () => {
@@ -227,7 +227,7 @@ it("checks the latest detail before posting and returns the validated receipt", 
   const options = fetchMock.mock.calls[1]?.[1];
   expect(options.method).toBe("POST");
   expect(JSON.parse(options.body)).toEqual(payload);
-  expect((options.headers as Headers).get("X-Demo-Role")).toBe("STUDENT");
+  expect((options.headers as Headers).has("X-Demo-Role")).toBe(false);
 });
 
 it.each(["network", "404", "invalid detail"])(

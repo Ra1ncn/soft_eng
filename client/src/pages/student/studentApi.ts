@@ -68,7 +68,7 @@ function invalidResponse(submitting = false) {
 export const studentApi = {
   list(signal?: AbortSignal): Promise<QuizListResponse> {
     return bounded(async (requestSignal) => {
-      const raw = await apiFetch<unknown>("/api/quizzes", "STUDENT", {
+      const raw = await apiFetch<unknown>("/api/quizzes", {
         signal: requestSignal,
       });
       const parsed = QuizListResponse.safeParse(raw);
@@ -81,7 +81,6 @@ export const studentApi = {
     return bounded(async (requestSignal) => {
       const raw = await apiFetch<unknown>(
         `/api/quizzes/${encodeURIComponent(id)}`,
-        "STUDENT",
         { signal: requestSignal },
       );
       const parsed = QuizDetailResponse.safeParse(raw);
@@ -100,8 +99,7 @@ export const studentApi = {
       async (requestSignal) => {
         const raw = await apiFetch<unknown>(
           `/api/quizzes/${encodeURIComponent(id)}/submissions`,
-          "STUDENT",
-          {
+            {
             method: "POST",
             body: JSON.stringify(payload),
             signal: requestSignal,
@@ -135,7 +133,7 @@ export function studentErrorMessage(
 ): string {
   if (error instanceof ApiFetchError) {
     if (error.status === 403)
-      return "Student access is unavailable. Please check the demo student setup and try again.";
+      return "This quiz is available only to its enrolled students.";
     if (error.status === 404)
       return action === "submit"
         ? "This quiz is no longer available. Your answers are still here."

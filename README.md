@@ -1,118 +1,61 @@
-# AI 辅助测验平台 · 第一阶段 A
+# Quiz Studio
 
-React / TypeScript / Vite + Express / Zod + PostgreSQL / Prisma，使用 npm workspaces。A 提供平台基础、数据库和接口契约，方便 B、C、D 在同一仓库并行开发。
+Quiz Studio is the ELEC 567 quiz platform for teachers and students. It runs locally on a Mac with a React interface, an Express API and a persistent PostgreSQL database.
 
-当前已实现 A 的数据库健康检查、B 的教师创建页面和创建接口，以及 C 的学生列表、作答页面和两个查询接口。学生端读取真实数据库，支持单选、多选、草稿和提交确认。B 的 PR #4 已合并，C 分支已同步最新 main 并保留其实现。D 的提交接口已实现事务保存、每题答案记录和重复提交保护，并返回 C 已接好的成功回执；真实数据库验收已通过，包括重复提交、8 个并发请求与已提交状态持久化。流程图和验收方式见 [docs/workflow.md](docs/workflow.md)。接口约定见 [docs/api.md](docs/api.md)，C 的范围、操作与交接见 [docs/student.md](docs/student.md)。没有真实登录、评分、截止时间、发布状态、访问码或 AI 功能。
+See the [illustrated user manual · 中英使用手册](docs/user-manual.md) for a guided teacher and student walkthrough.
 
-## 环境与首次启动
+## Open on this Mac
 
-需要 Git、Node.js **26.13.0 LTS**（`.nvmrc`）、随 Node 的 npm，以及已运行的 Docker Engine 和 Docker Compose。macOS 可用 Docker Desktop，或自行安装 Colima；本次实际验证使用 Colima 独立 profile。先确认 `node -v`、`npm -v`、`docker info`、`docker compose version` 成功。
+Double-click **Start Quiz Studio.command** in Finder. The launcher opens **http://127.0.0.1:5670** in your browser. Keep its Terminal window open while you work. Double-click **Stop Quiz Studio.command** to stop the local app and database. Starting it again preserves your quizzes, submissions, scores and explanations.
+
+| Account | Email | Local starter password |
+| --- | --- | --- |
+| Teacher | teacher@example.test | QuizStudio2026! |
+| Student | student@example.test | QuizStudio2026! |
+
+A second pair, `teacher2@example.test` and `student2@example.test`, uses the same initial password. If you use both roles at once, open the teacher account in a regular browser window and the student account in a private window. Tabs in a browser profile share the same signed-in account.
+
+**Try a quiz.** Sign in as the student. Open **Database fundamentals** (join code `QUIZDEMO`). To see the sample explanation, choose **Primary key** on question 1 and **Values are unique** plus **Values may repeat** on question 2. Confirm submission to get **1 / 2**, then click **Explain my mistake**. This sample quiz is already joined for the first student. Each account gets one submission per quiz.
+
+**Make your own.** Sign in as a teacher, choose **Create a quiz**, add questions and mark each answer key. Save an unfinished draft or set a deadline and publish. Give the code or link to a student in another browser profile on this Mac. The student joins, answers and submits. Open **View results** in the teacher workspace to see the score, receipt time and late status. The local launcher binds to loopback, so its share links work on the Mac hosting the app.
+
+## Local installation and data
+
+The launcher uses Node 26.13.0 installed under `.quiz-tools/`, the locked npm dependencies in `node_modules/` and native PostgreSQL 18 in `.quiz-local/postgres/`. This machine has the dependencies installed. On a new Mac, have `npm` available and allow Internet access on the first launch to download them. Routine launches use the installed copies. Docker is optional for alternate developer setups.
+
+The first launch generates a private `.env.mac` with a random database password, then applies the checked-in migrations and provisions the local accounts and sample quiz. Subsequent launches apply pending migrations and retain existing records and passwords. For a new installation, a `QUIZ_DEMO_PASSWORD` value in the launch configuration overrides the starter password during initial provisioning. Keep the settings and database folder together. To back them up, stop the app first and copy both `.env.mac` and `.quiz-local/postgres/` to a private backup.
+
+## Use a model API
+
+The Mac installation starts in **fixture mode**. Its **Sample explanation** is deterministic and makes zero external requests. It can explain the missed and extra choices using the teacher's key. For a live model:
+
+1. Stop Quiz Studio and open `.env.mac` in a text editor (in Finder, Command–Shift–Period reveals hidden files).
+2. Set `AI_MODE=live` and choose one adapter. `chat-completions-v1` accepts the full URL of a compatible chat-completions endpoint. `json-gateway-v1` accepts the project-specific gateway wire format documented in the specification.
+3. Fill in `AI_ENDPOINT_URL`, `AI_MODEL` and the server-side `AI_API_KEY`. Set positive integer limits for `AI_MAX_CALLS_PER_STUDENT_PER_HOUR` and `AI_DAILY_TOKEN_BUDGET`. Choose these based on the provider's pricing and your own budget. The adapter reserves input plus maximum output before it dispatches a request.
+4. Start the app, reopen a saved incorrect answer and click **Explain my mistake**. Accepted live responses are labeled **AI-generated guidance**. Reopening that explanation reuses the saved result. The timeout defaults to 30 seconds. The app allows up to two explicit retries after a failed attempt.
+5. To turn generation off, set `AI_MODE=disabled` and restart. Quizzes and grading continue to work.
+
+The chat-completions adapter sends non-streaming text messages with `response_format: {"type":"json_object"}` and `max_completion_tokens`. Remote endpoints must support HTTPS; a local model server may use loopback HTTP. Both adapters use the same server-side [input](docs/ai-explanation-input.schema.json) and [output](docs/ai-explanation-output.schema.json) contracts. A different model protocol needs its own adapter. Model settings belong only on the server. The live-quality evaluation requires your actual model and a human reviewer.
+
+## Development and verification
+
+From the project directory on the configured Mac:
 
 ```bash
-git clone https://github.com/Ra1ncn/soft_eng.git
-cd soft_eng
-# 基础和主题合并后，组员统一从 main 开始。
-git switch main
-nvm install
-nvm use
-npm ci
-cp .env.example .env
-docker compose up -d
-npx prisma migrate dev
-npx prisma db seed
-npm run dev
-```
-
-`nvm` 是可选的 Node 版本管理器，未安装时自行安装匹配版本的 Node。依赖安装与复制 `.env` 后，所有 Prisma 命令都从**根目录**运行；无需进入 server。首次等待数据库就绪，可运行 `docker compose ps`（db 为 healthy）或 `docker compose up -d --wait`。迁移失败应先确认 Docker 和端口，不要删除数据卷。
-
-- 首页：<http://localhost:5173/>；教师入口：<http://localhost:5173/teacher>；学生入口：<http://localhost:5173/student>；示例作答页：<http://localhost:5173/student/quizzes/quiz-demo>。
-- 后端：<http://localhost:3001/api/health>。Vite 把 `/api` 代理到后端；无需跨域配置。
-- `npm run dev` 同时运行前后端，Ctrl+C 停止两者。
-- 默认前端 5173、后端 3001、数据库 5432，均通过根目录 `.env` 配置。
-- 修改 POSTGRES_PORT 时，DATABASE_URL 中端口也需同步；修改 SERVER_PORT 时，VITE_API_TARGET 也需同步。数据库用户名、密码、库名同理。
-- `.env.example` 仅含本地演示值，实际 `.env` 被忽略，不提交实际密码或密钥。容器仅绑定本机回环地址。
-
-```bash
-curl http://localhost:3001/api/health
-# {"status":"ok","database":"ok","demoQuizFound":true}
-npm run typecheck
-npm test
+export PATH="$PWD/.quiz-tools/node_modules/.bin:$PATH"
 npm run build
-npx prisma studio --port 5555
+npm test
+npm run test:browser
+npm run test:explanations:db
+npm run test:submissions:db
+npm run evaluate:ai -- --preview
 ```
 
-Prisma Studio 打开其终端给出的地址，选择 `Quiz` 表并筛选 `id = quiz-demo`。数据库不可用时健康检查返回统一 500；未 seed 时 demoQuizFound 为 false。
+- `test:browser` uses Playwright with installed Chrome on macOS, builds and starts an isolated instance, and tests desktop and mobile-width workflows. It leaves the starter student's attempt available.
+- `test:explanations:db` uses a disposable PostgreSQL cluster to exercise authentication, feedback persistence, concurrent clicks, bounded retries and usage limits.
+- `test:submissions:db` requires a running, migrated database (the Mac app works). It creates temporary accounts and quizzes, tests transactions and 20 distinct concurrent users, then cleans up its fixtures.
+- `evaluate:ai -- --preview` shows the 20 cases offline. With the Mac app running and live configuration in place, `npm run evaluate:ai` requests real explanations and writes a reviewer report under `output/ai-evaluation/`. This uses the configured model allowance. Complete the factual correctness, relevance, clarity and answer-key agreement ratings in that report.
 
-## 目录与公共基础
+For hot reload using your own PostgreSQL, copy `.env.example` to `.env`, configure the database URL and ports, then run `npm ci`, `npx prisma migrate deploy`, `npm run db:seed` and `npm run dev`. The existing `compose.yaml` provides a developer database if you have Docker. The Mac launcher always uses `.env.mac` for its local connection.
 
-```text
-client/src/pages/teacher/           B：教师创建页面已实现
-client/src/pages/student/           C：列表、搜索、作答、草稿、提交确认及成功/失败状态
-client/src/lib/apiFetch.ts          演示身份请求封装
-client/src/lib/scrollAndFocus.ts    公共滚动和焦点工具
-client/src/main.tsx                Data Router；在此添加页面路由
-server/src/modules/quizzes/         B：创建接口；C：列表和详情，均已实现
-server/src/modules/submissions/     D：提交接口（事务保存、校验与重复提交保护）
-server/src/auth/getCurrentUser.ts   从 X-Demo-Role 获取 seed 用户
-server/src/lib/prisma.ts            Prisma Client 单例
-server/src/lib/errors.ts            AppError 和统一错误中间件
-server/prisma/                     schema、migration、seed
-shared/contracts.ts                @quiz/shared：Zod 请求与响应、推导类型
-docs/api.md                        接口唯一标准，改动须同步共享契约
-prisma.config.ts                   根目录 Prisma 路径与 seed 配置
-```
-
-`@quiz/shared` 直接导出 TypeScript 源码，本地由 Vite/tsx 处理，无需单独构建共享包。Prisma 7 用 `prisma-client` 生成器及 PostgreSQL adapter，客户端生成至忽略的 `server/src/generated/prisma/`，不要提交生成代码。Prisma 7 的 `migrate dev` 不自动生成客户端，因此 seed 命令先执行 `prisma generate`；`npm run typecheck`、`npm test`、`npm run dev` 也会先生成客户端。
-
-后端在 Express 5 异步路由中调用 `getCurrentUser(req)`，检查 user.role，不允许的角色抛出 `new AppError("FORBIDDEN", "身份没有权限")`。再使用 `CreateQuizRequest.parse(req.body)` 或 `SubmitRequest.parse(req.body)`；Zod 错误会转为 400，fields 使用点分路径。数据库错误只向客户端返回通用 500。500 的原始错误只写入服务端日志，不返回客户端；400、403、404 不写入错误日志。
-
-前端请求示例（各接口当前状态见 docs/api.md）：
-
-```ts
-import type { QuizListResponse } from "@quiz/shared";
-import { apiFetch } from "../../lib/apiFetch";
-const result = await apiFetch<QuizListResponse>("/api/quizzes", "STUDENT");
-// 创建请求：options = { method: "POST", body: JSON.stringify(body) }
-```
-
-`apiFetch` 自动设置 X-Demo-Role 和带 body 的 JSON Content-Type，只能请求本项目 `/api/` 路径。响应处理规则：
-
-- 先读取响应文本；2xx 空响应（包括 204）返回 `undefined`，合法 JSON 返回解析后的数据。
-- 2xx 非合法 JSON 抛 `ApiFetchError`，保留真实 HTTP status，使用通用 `INTERNAL_ERROR` 说明。
-- 非 2xx 且符合共享 `ApiErrorResponse` 时，抛 `ApiFetchError` 并保留后端 code、message、fields 和真实 status。
-- 其他非 2xx（空响应、HTML、纯文本或不符合契约的 JSON）也抛 `ApiFetchError`，保留真实 status，code 为 `INTERNAL_ERROR`，message 为通用说明，不透传原始响应内容。
-- `fetch` 本身的网络失败原样抛出，本封装不转换。
-
-**演示身份可以被任意伪造。接入真实登录时必须删除此身份实现及前端演示请求头。** 本阶段没有 session，不符合真实登录要求。
-
-## 数据库与 seed
-
-保留附件六个模型及约束，Prisma 自动生成选项与作答的多对多中间表。每学生每 quiz 一份 Submission，每题一行 SubmissionAnswer；空答案行由 D 的提交事务创建。已有提交的 quiz 不能直接删除。题目归属、选项归属、单选最多选一项由 D 验证，数据库约束不能代替这些检查。
-
-```bash
-npx prisma migrate dev
-npx prisma db seed
-npx prisma db seed
-```
-
-seed 是事务 upsert，固定 2 个用户、1 个 quiz、2 道题、5 个选项；不清空其他数据或学生提交。所有固定 ID 与正确答案见 [docs/api.md](docs/api.md#固定-seed-idmock--测试共用)。重复运行恢复演示内容，不要用 seed quiz 做手动编辑测试。
-
-schema 变更统一请 A 完成或 review。拉取最新 main 后再生成新 migration；已合并的 migration 不修改。默认 `docker compose down` 保留数据库卷；不要运行带删除数据卷选项的命令，除非确认要丢弃本地数据。
-
-## B、C、D 接手
-
-- **B**：已完成 `/teacher` 和 POST `/api/quizzes`，按数组顺序保存 position，正确答案保留在服务端。编辑、发布和教师测验列表尚未实现。
-- **C**：已完成 `client/src/pages/student/` 的列表、搜索和作答页，以及 quizzes 路由 GET `/`、GET `/:quizId`。只允许 STUDENT；显式 select 不含 isCorrect，按 position 排序。提交前后状态已就绪，已与 D 的共享回执对接；详见 [docs/student.md](docs/student.md)。
-- **D**：已实现 submissions POST `/`，只允许 STUDENT；验证归属、重复和单选限制，在事务中保存所有题的答案（含未答），首次返回 201、重复返回 200 原记录；处理并发唯一约束冲突。流程图和真实数据库验收命令见 [docs/workflow.md](docs/workflow.md)。
-
-实现新接口时同步更新 `server/src/app.test.ts`，不再把已实现的接口列为返回 404 的占位路由。
-
-组员各自从最新 main 创建功能分支，不在共享工作分支同时提交。C 已用真实 seed 数据验证查询，并验证 B 创建的新测验可以读取和作答；D 可基于 seed 测试事务。共享契约或 schema 修改请与 A 对齐。另需组长邀请余下成员、设置 main 保护、分配 PR review，并让至少一位组员从零实际启动；这些人工验收尚不能由 A 代替。
-
-## 实际验证与附件修正
-
-完整命令、实际结果、版本、局限及附件修正见 [docs/validation.md](docs/validation.md)。附件原稿备份位于 [docs/reference/A_Task_Guide_ZH.md](docs/reference/A_Task_Guide_ZH.md)，它是未运行草稿；冲突时以本次用户要求及最终接口契约为准。
-
-## 前端视觉系统
-
-统一主题、组件接口、B/C 使用示例和实际验证见 [docs/ui-theme.md](docs/ui-theme.md)。运行前端后访问 `/ui-preview` 查看基础组件、表单及状态。`Select`, `QuestionNav`, and `ConfirmDialog` are not on that page yet; see them in use on `/teacher`.界面默认使用英文，字体通过 Fontsource 自托管。
+See the [product specification](docs/final-product-spec.md), [current HTTP contract](docs/api.md), and [verification record](docs/final-verification.md).

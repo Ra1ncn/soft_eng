@@ -1,95 +1,114 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ findUser: vi.fn(), createQuiz: vi.fn() }));
-vi.mock("../../lib/prisma.ts", () => ({ prisma: { user: { findUnique: mocks.findUser }, quiz: { create: mocks.createQuiz } } }));
-import { app } from "../../app.ts";
+import { quizzesRouter, teacherQuizzesRouter } from "./routes.ts";
+import { routerApp } from "./routeTestSupport.ts";
 
-const createdAt = new Date("2026-11-04T18:00:00.000Z");
-const validBody = {
-  title: "  Database basics  ",
-  questions: [
-    { prompt: " Which key identifies a row? ", type: "SINGLE_CHOICE", options: [{ text: " Primary key ", isCorrect: true }, { text: "Index", isCorrect: false }] },
-    { prompt: "A primary key must be:", type: "MULTIPLE_SELECT", options: [{ text: "Unique", isCorrect: true }, { text: "Not NULL", isCorrect: true }, { text: "Repeatable", isCorrect: false }] },
-  ],
-};
-const post = (body: object, role?: string) => {
-  const call = request(app).post("/api/quizzes");
-  return (role ? call.set("X-Demo-Role", role) : call).send(body);
-};
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUniqueOrThrow: vi.fn(),
+  updateMany: vi.fn(), update: vi.fn(), count: vi.fn(), deleteQuestions: vi.fn(), transaction: vi.fn(),
+}));
+vi.mock("../../auth/getCurrentUser.ts", async () => ({ requireRole: (await import("./routeTestSupport.ts")).testRole }));
+vi.mock("../../lib/prisma.ts", () => ({ prisma: {
+  quiz: { create: mocks.create, findFirst: mocks.findFirst, findMany: mocks.findMany }, $transaction: mocks.transaction,
+} }));
+const app = routerApp(["/api/quizzes", quizzesRouter], ["/api/teacher/quizzes", teacherQuizzesRouter]);
+const deadline = "2026-12-01T18:00:00.000Z";
+const questions = [{ prompt: "Pick one", type: "SINGLE_CHOICE", options: [
+  { text: "A", isCorrect: true }, { text: "B", isCorrect: false },
+] }];
+const quiz = { id: "q", state: "DRAFT", title: "Quiz", revision: 1, questions, deadlineAt: new Date(deadline), accessCode: null };
+const published = { id: "q", state: "PUBLISHED", revision: 2, accessCode: "ABC", deadlineAt: new Date(deadline), publishedAt: new Date(deadline) };
+const teacher = { "X-Test-Role": "TEACHER" };
+const publish = () => request(app).post("/api/teacher/quizzes/q/publish").set(teacher).send({ revision: 1 });
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  mocks.findUser.mockImplementation(async ({ where }: { where: { id: string } }) => ({ id: where.id, role: where.id === "teacher-demo" ? "TEACHER" : "STUDENT" }));
-  mocks.createQuiz.mockResolvedValue({ id: "quiz1", title: "Database basics", createdAt });
+  mocks.transaction.mockImplementation(fn => fn({
+    quiz: {
+      findFirst: mocks.findFirst, count: mocks.count, updateMany: mocks.updateMany, update: mocks.update,
+      findUniqueOrThrow: mocks.findUniqueOrThrow,
+    },
+    question: { deleteMany: mocks.deleteQuestions },
+  }));
+  mocks.findFirst.mockResolvedValue(quiz);
+  mocks.create.mockResolvedValue(quiz);
+  mocks.update.mockResolvedValue(quiz);
+  mocks.updateMany.mockResolvedValue({ count: 1 });
+  mocks.findUniqueOrThrow.mockResolvedValue(published);
 });
 
-describe("POST /api/quizzes", () => {
-  it("creates the quiz and returns only the agreed fields", async () => {
-    const response = await post(validBody, "TEACHER");
+describe("teacher quizzes", () => {
+  it("saves an incomplete ordered draft owned by the signed-in teacher", async () => {
+    const response = await request(app).post("/api/quizzes").set(teacher).send({
+      title: "  ", questions: [{ prompt: " New prompt ", type: "SINGLE_CHOICE", options: [] }],
+    });
     expect(response.status).toBe(201);
-    expect(response.body).toEqual({ id: "quiz1", title: "Database basics", createdAt: createdAt.toISOString() });
+    expect(response.body).toMatchObject({ id: "q", state: "DRAFT", shareUrl: null });
+    expect(mocks.create.mock.calls[0][0].data).toEqual({
+      teacherId: "teacher-demo", title: "", deadlineAt: null,
+      questions: { create: [{ prompt: "New prompt", type: "SINGLE_CHOICE", position: 0, options: { create: [] } }] },
+    });
   });
-
-  it("stores trimmed text, array order as position, and answer keys", async () => {
-    await post(validBody, "TEACHER");
-    const { data, select } = mocks.createQuiz.mock.calls[0]?.[0];
-    expect(select).toEqual({ id: true, title: true, createdAt: true });
-    expect(data.title).toBe("Database basics");
-    expect(data.questions.create).toEqual([
-      { position: 0, prompt: "Which key identifies a row?", type: "SINGLE_CHOICE", options: { create: [
-        { position: 0, text: "Primary key", isCorrect: true },
-        { position: 1, text: "Index", isCorrect: false },
-      ] } },
-      { position: 1, prompt: "A primary key must be:", type: "MULTIPLE_SELECT", options: { create: [
-        { position: 0, text: "Unique", isCorrect: true },
-        { position: 1, text: "Not NULL", isCorrect: true },
-        { position: 2, text: "Repeatable", isCorrect: false },
-      ] } },
+  it("preserves question and option order and server-held keys", async () => {
+    await request(app).post("/api/quizzes").set(teacher).send({ title: "Quiz", questions, deadlineAt: deadline });
+    expect(mocks.create.mock.calls[0][0].data.questions.create[0].options.create).toEqual([
+      { position: 0, text: "A", isCorrect: true }, { position: 1, text: "B", isCorrect: false },
     ]);
   });
-
-  it("takes the teacher from the session identity and ignores client-sent ownership and positions", async () => {
-    const [first, ...rest] = validBody.questions;
-    await post({ ...validBody, teacherId: "someone-else", questions: [{ ...first, position: 9 }, ...rest] }, "TEACHER");
-    const { data } = mocks.createQuiz.mock.calls[0]?.[0];
-    expect(data.teacherId).toBe("teacher-demo");
-    expect(data.questions.create[0].position).toBe(0);
-  });
-
-  it.each([["STUDENT"], [undefined], ["ADMIN"]])("rejects role %s with 403 and writes nothing", async (role) => {
-    const response = await post(validBody, role);
-    expect(response.status).toBe(403);
-    expect(response.body.error.code).toBe("FORBIDDEN");
-    expect(mocks.createQuiz).not.toHaveBeenCalled();
-  });
-
-  it("checks the role before validating the body", async () => {
-    const response = await post({}, "STUDENT");
-    expect(response.status).toBe(403);
-  });
-
   it.each([
-    ["blank title", { ...validBody, title: "   " }, "title"],
-    ["no questions", { ...validBody, questions: [] }, "questions"],
-    ["blank prompt", { ...validBody, questions: [{ ...validBody.questions[0], prompt: " " }] }, "questions.0.prompt"],
-    ["too few options", { ...validBody, questions: [{ ...validBody.questions[0], options: [{ text: "Only", isCorrect: true }] }] }, "questions.0.options"],
-    ["blank option", { ...validBody, questions: [{ ...validBody.questions[0], options: [{ text: "A", isCorrect: true }, { text: " ", isCorrect: false }] }] }, "questions.0.options.1.text"],
-    ["two correct on single choice", { ...validBody, questions: [{ ...validBody.questions[0], options: [{ text: "A", isCorrect: true }, { text: "B", isCorrect: true }] }] }, "questions.0.options"],
-    ["no correct on multiple select", { ...validBody, questions: [{ ...validBody.questions[1], options: [{ text: "A", isCorrect: false }, { text: "B", isCorrect: false }] }] }, "questions.0.options"],
-  ])("rejects %s with a field error and writes nothing", async (_name, body, field) => {
-    const response = await post(body, "TEACHER");
-    expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe("VALIDATION_ERROR");
-    expect(response.body.error.fields[field]).toBeDefined();
-    expect(mocks.createQuiz).not.toHaveBeenCalled();
+    { title: "Quiz", questions, teacherId: "forged" },
+    { title: "Quiz", questions: [{ ...questions[0], position: 11 }] },
+    { title: "Quiz", questions, deadlineAt: "invalid" },
+  ])("rejects malformed or forged draft fields", async body => {
+    expect((await request(app).post("/api/quizzes").set(teacher).send(body)).status).toBe(400);
+    expect(mocks.create).not.toHaveBeenCalled();
   });
-
-  it("hides database failures behind the generic 500", async () => {
-    mocks.createQuiz.mockRejectedValue(new Error("secret database connection details"));
-    const response = await post(validBody, "TEACHER");
-    expect(response.status).toBe(500);
-    expect(response.body.error.code).toBe("INTERNAL_ERROR");
-    expect(JSON.stringify(response.body)).not.toContain("secret");
+  it("checks role before parsing input", async () => {
+    expect((await request(app).post("/api/quizzes").set("X-Test-Role", "STUDENT").send({})).status).toBe(403);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("filters list and detail by teacher", async () => {
+    mocks.findMany.mockResolvedValue([]);
+    await request(app).get("/api/teacher/quizzes").set(teacher).expect(200);
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual({ teacherId: "teacher-demo" });
+    mocks.findFirst.mockResolvedValue(null);
+    await request(app).get("/api/teacher/quizzes/other").set(teacher).expect(404);
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id: "other", teacherId: "teacher-demo" });
+  });
+  it("replaces draft contents only after winning the revision check", async () => {
+    await request(app).put("/api/teacher/quizzes/q").set(teacher).send({ title: "Edited", questions, deadlineAt: deadline, revision: 1 }).expect(200);
+    expect(mocks.updateMany.mock.calls[0][0].where).toEqual({ id: "q", teacherId: "teacher-demo", state: "DRAFT", revision: 1 });
+    expect(mocks.deleteQuestions).toHaveBeenCalledWith({ where: { quizId: "q" } });
+  });
+  it.each([[1,409], [0,404]])("leaves a stale or inaccessible draft intact (ownership %i)", async (owned, status) => {
+    mocks.updateMany.mockResolvedValue({ count: 0 }); mocks.count.mockResolvedValue(owned);
+    await request(app).put("/api/teacher/quizzes/q").set(teacher).send({ title: "", questions: [], deadlineAt: null, revision: 1 }).expect(status);
+    expect(mocks.deleteQuestions).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ title: " " }, "title"], [{ deadlineAt: null }, "deadlineAt"], [{ questions: [] }, "questions"],
+    [{ questions: [{ ...questions[0], prompt: " " }] }, "questions.0.prompt"],
+    [{ questions: [{ ...questions[0], options: [] }] }, "questions.0.options"],
+    [{ questions: [{ ...questions[0], options: [{ text:" ", isCorrect:true }, { text:"B", isCorrect:false }] }] }, "questions.0.options.0.text"],
+    [{ questions: [{ ...questions[0], options: [{ text:"A", isCorrect:true }, { text:"B", isCorrect:true }] }] }, "questions.0.options"],
+    [{ questions: [{ ...questions[0], type:"MULTIPLE_SELECT", options: [{ text:"A", isCorrect:false }, { text:"B", isCorrect:false }] }] }, "questions.0.options"],
+  ] as const)("blocks publication with a field error for %s", async (bad, path) => {
+    mocks.findFirst.mockResolvedValue({ ...quiz, ...bad });
+    const response = await publish();
+    expect(response.status).toBe(400);
+    expect(response.body.error.fields[path]).toBeTruthy();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+  it("publishes once with a share code, then reuses the original code", async () => {
+    const first = await publish(); expect(first.status).toBe(200); expect(first.body.shareUrl).toBe("/join/ABC");
+    mocks.findFirst.mockResolvedValue({ ...quiz, ...published });
+    expect((await publish()).body).toEqual(first.body);
+    expect(mocks.updateMany).toHaveBeenCalledOnce();
+  });
+  it("exposes only the owning teacher's result roster", async () => {
+    mocks.findFirst.mockResolvedValue({ id: "q", title: "Quiz", submissions: [] });
+    const response = await request(app).get("/api/teacher/quizzes/q/results").set(teacher);
+    expect(response.body).toEqual({ quizId:"q", title:"Quiz", submissions:[] });
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id:"q", teacherId:"teacher-demo" });
   });
 });

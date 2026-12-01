@@ -16,21 +16,27 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "pretypecheck": "prisma generate",
     "test": "vitest run",
-    "test:submissions:db": "prisma generate && tsx --env-file=.env server/scripts/verify-submissions.ts",
+    "test:submissions:db": "tsx --env-file-if-exists=.env.mac --env-file-if-exists=.env server/scripts/verify-submissions.ts",
     "pretest": "prisma generate",
     "build": "npm run typecheck && npm run build -w client",
     "prisma:generate": "prisma generate",
-    "db:seed": "prisma generate && tsx server/prisma/seed.ts"
+    "db:seed": "prisma generate && tsx server/prisma/seed.ts",
+    "start:mac": "bash './Start Quiz Studio.command'",
+    "test:explanations:db": "tsx server/scripts/verify-explanations.ts",
+    "evaluate:ai": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.mac server/scripts/evaluate-explanations.ts",
+    "test:browser": "node scripts/verify-browser.mjs"
   },
   "devDependencies": {
-    "prisma": "7.10.1",
-    "typescript": "7.0.2",
-    "vitest": "5.1.0",
-    "concurrently": "^9.2.1",
-    "tsx": "^4.21.0",
-    "dotenv": "^17.2.3",
     "@types/node": "^26.0.0",
+    "@types/supertest": "^6.0.3",
+    "concurrently": "^9.2.1",
+    "dotenv": "^17.2.3",
+    "embedded-postgres": "18.7.0-beta.19",
+    "playwright-core": "1.65.1",
+    "prisma": "7.10.1",
     "supertest": "^7.1.4",
-    "@types/supertest": "^6.0.3"
+    "tsx": "^4.21.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
   }
 }

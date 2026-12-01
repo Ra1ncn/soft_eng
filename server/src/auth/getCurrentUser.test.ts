@@ -1,27 +1,41 @@
 import type { Request } from "express";
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { findUnique } = vi.hoisted(() => ({ findUnique: vi.fn() }));
-vi.mock("../lib/prisma.ts", () => ({ prisma: { user: { findUnique } } }));
-import { getCurrentUser } from "./getCurrentUser.ts";
-function request(role?: string): Request { return { get: () => role } as unknown as Request; }
+vi.mock("../lib/prisma.ts", () => ({ prisma: { session: { findUnique } } }));
+import { getCurrentUser, requireRole } from "./getCurrentUser.ts";
+import { hashPassword, verifyPassword } from "./password.ts";
+
+const raw = "a".repeat(43);
+const user = { id: "u1", name: "Student", role: "STUDENT" };
+function request(headers: Record<string,string> = {}): Request {
+  return { get: (name: string) => headers[name.toLowerCase()] } as unknown as Request;
+}
 beforeEach(() => vi.resetAllMocks());
-describe("演示身份", () => {
-  it.each(["TEACHER", "STUDENT"])("合法 %s 读取固定用户", async (role) => {
-    const id = role === "TEACHER" ? "teacher-demo" : "student-demo";
-    findUnique.mockResolvedValue({ id, role });
-    await expect(getCurrentUser(request(role))).resolves.toEqual({ id, role });
-    expect(findUnique).toHaveBeenCalledWith({ where: { id } });
+
+describe("session identity", () => {
+  it("looks up an opaque cookie by its digest and reuses the result during a request", async () => {
+    findUnique.mockResolvedValue({ user, expiresAt: new Date(Date.now() + 60_000) });
+    const req = request({ cookie: "other=c; quiz_session=" + raw });
+    expect(await getCurrentUser(req)).toEqual(user);
+    expect(await requireRole(req, "STUDENT")).toEqual(user);
+    await expect(requireRole(req, "TEACHER")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(findUnique).toHaveBeenCalledOnce();
+    expect(findUnique.mock.calls[0]![0].where.id).toBe(createHash("sha256").update(raw).digest("hex"));
   });
-  it.each([undefined, "", "teacher", "ADMIN", "TEACHER, STUDENT"])("缺失或非法身份 %s 返回 403", async (role) => {
-    await expect(getCurrentUser(request(role))).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+  it.each([{}, { "x-demo-role":"TEACHER" }, { cookie: "quiz_session=invalid" }])("ignores unverified identity", async (headers) => {
+    await expect(getCurrentUser(request(headers as Record<string,string>))).rejects.toMatchObject({ status:401 });
     expect(findUnique).not.toHaveBeenCalled();
   });
-  it("合法身份但未 seed 返回 500", async () => {
-    findUnique.mockResolvedValue(null);
-    await expect(getCurrentUser(request("STUDENT"))).rejects.toMatchObject({ status: 500, code: "INTERNAL_ERROR" });
+  it.each([null, { user, expiresAt: new Date(0) }, { user:null, expiresAt: new Date(Date.now()+60_000) }])("rejects missing, expired or anonymous sessions", async (result) => {
+    findUnique.mockResolvedValue(result);
+    await expect(getCurrentUser(request({ cookie:"quiz_session=" + raw }))).rejects.toMatchObject({ code:"UNAUTHENTICATED" });
   });
-  it("seed 角色不一致返回 500", async () => {
-    findUnique.mockResolvedValue({ id: "student-demo", role: "TEACHER" });
-    await expect(getCurrentUser(request("STUDENT"))).rejects.toMatchObject({ status: 500, code: "INTERNAL_ERROR" });
+  it("checks Argon2id hashes and rejects wrong passwords and unknown accounts", async () => {
+    const encoded = await hashPassword("QuizStudio2026!");
+    expect(encoded.startsWith("$argon2id$")).toBe(true);
+    expect(await verifyPassword("QuizStudio2026!", encoded)).toBe(true);
+    expect(await verifyPassword("incorrect", encoded)).toBe(false);
+    expect(await verifyPassword("guess", null)).toBe(false);
   });
 });
