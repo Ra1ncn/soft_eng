@@ -136,7 +136,10 @@ function Explanation({ path }: { path: string }) {
         </p>
       )}
       {state?.status === "PENDING" && !error && (
-        <p role="status">Preparing your explanation…</p>
+        <p role="status" className={styles.pending}>
+          <span className={styles.spinner} aria-hidden="true" />
+          Preparing your explanation…
+        </p>
       )}
       {(!state || state.status === "PENDING") && error && (
         <Button
